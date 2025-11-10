@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pregame Playlist</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #121212;
+            color: #E0E0E0;
+        }
+        .form-input {
+            background-color: #282828;
+            border: 1px solid #404040;
+            color: #E0E0E0;
+            border-radius: 8px;
+        }
+        .form-input::placeholder {
+            color: #A0A0A0;
+        }
+        .btn-primary {
+            background-color: #1DB954;
+            color: #FFFFFF;
+            font-weight: 600;
+            border-radius: 8px;
+            transition: background-color 0.3s ease;
+        }
+        .btn-primary:hover {
+            background-color: #1ED760;
+        }
+        .song-item {
+            background-color: #282828;
+            border-radius: 8px;
+            padding: 1rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border: 1px solid #404040;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+        .song-item:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        }
+        .btn-delete {
+            background-color: #404040;
+            color: #E0E0E0;
+            font-size: 0.75rem;
+            font-weight: 500;
+            border-radius: 6px;
+            padding: 0.25rem 0.75rem;
+            transition: background-color 0.3s ease;
+        }
+        .btn-delete:hover {
+            background-color: #B91C1C;
+            color: #FFFFFF;
+        }
+    </style>
+</head>
+<body class="p-8">
+
+    <div class="container mx-auto max-w-2xl">
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-white mb-2">Pregame Playlist 🔥</h1>
+            <p class="text-lg text-gray-400">Add your song recommendations for the team!</p>
+            <p class="text-xs text-gray-500 mt-2">Your User ID: <span id="userId" class="font-mono">Loading...</span></p>
+        </header>
+
+        <!-- Form for adding songs -->
+        <div class="bg-transparent p-6 rounded-lg mb-8">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                <input type="text" id="songTitle" placeholder="Song Title" class="form-input w-full p-3 text-lg" required>
+                <input type="text" id="songArtist" placeholder="Artist" class="form-input w-full p-3 text-lg" required>
+            </div>
+            <input type="text" id="suggesterName" placeholder="Your Name (Optional)" class="form-input w-full p-3 mb-4">
+            <button id="addSongBtn" class="btn-primary w-full py-3 text-lg">Add Song to Playlist</button>
+        </div>
+
+        <!-- Song List -->
+        <div>
+            <h2 class="text-2xl font-semibold text-white mb-4">The List</h2>
+            <div id="songList" class="space-y-4">
+                <!-- Songs will be dynamically inserted here -->
+                <p id="loadingSongs" class="text-gray-400">Loading songs...</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase SDK -->
+    <script type="module">
+        // Import Firebase modules
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { 
+            getAuth, 
+            signInAnonymously, 
+            onAuthStateChanged 
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { 
+            getFirestore, 
+            collection, 
+            addDoc, 
+            onSnapshot, 
+            deleteDoc, 
+            doc, 
+            serverTimestamp,
+            setLogLevel
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- Firebase Configuration ---
+        // PASTE YOUR FIREBASE CONFIG OBJECT FROM STEP 1 HERE
+        const firebaseConfig = {
+          apiKey: "AIzaSyDnGqletoBcn1mNF3lO0QBJFq2Ns1HVPnM",
+          authDomain: "pregame-playlist-65c78.firebaseapp.com",
+          projectId: "pregame-playlist-65c78",
+          storageBucket: "pregame-playlist-65c78.firebasestorage.app",
+          messagingSenderId: "772305983652",
+          appId: "1:772305983652:web:75281cd3568714a54aee31"
+        };
+        // ------------------------------------------------
+
+        let db, auth;
+        let currentUserId;
+        // This is the name of your collection in the database
+        const songsCollectionPath = "songs"; 
+
+        // --- UI Elements ---
+        const songTitleInput = document.getElementById('songTitle');
+        const songArtistInput = document.getElementById('songArtist');
+        const suggesterNameInput = document.getElementById('suggesterName');
+        const addSongBtn = document.getElementById('addSongBtn');
+        const songList = document.getElementById('songList');
+        const loadingSongs = document.getElementById('loadingSongs');
+        const userIdSpan = document.getElementById('userId');
+
+        // --- Initialize Firebase and App ---
+        async function initializeFirebase() {
+            
+            // --- CHECK FOR PLACEHOLDER KEY ---
+            if (firebaseConfig.apiKey === "AIzaSy...THIS_IS_YOUR_KEY") {
+                document.getElementById('songList').innerHTML = `
+                    <div class="bg-red-900 border border-red-500 text-white p-6 rounded-lg">
+                        <h3 class="text-2xl font-bold mb-4">Configuration Error!</h3>
+                        <p class="mb-2">You have not added your Firebase credentials.</p>
+                        <p>The error <strong>'auth/api-key-not-valid'</strong> means you are still using the placeholder key.</p>
+                        <p class="mt-4">Please follow these steps:</p>
+                        <ul class="list-disc list-inside mt-2">
+                            <li>Go to the <a href="https://firebase.google.com" target="_blank" class="underline hover:text-red-200">Firebase Console</a> and create a new project.</li>
+                            <li>Add a new Web App (click the <strong>&lt;/&gt;</strong> icon).</li>
+                            <li>Copy the 'firebaseConfig' object.</li>
+                            <li>Open this <strong>index.html</strong> file and paste your config object around line 175.</li>
+                        </ul>
+                    </div>
+                `;
+                console.error("FATAL ERROR: Please paste your Firebase config object into index.html");
+                return; // Stop the app from running
+            }
+            // --- END CHECK ---
+
+            try {
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                setLogLevel('Debug');
+
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        currentUserId = user.uid;
+                        userIdSpan.textContent = currentUserId;
+                        console.log('User signed in with UID:', currentUserId);
+                        // User is signed in, now we can load songs.
+                        loadSongs();
+                    } else {
+                        // User is signed out. Sign in anonymously.
+                        signInAnonymously(auth).catch(error => {
+                             console.error("Error signing in anonymously:", error);
+                             userIdSpan.textContent = "Error";
+                        });
+                    }
+                });
+
+            } catch (error) {
+                console.error("Error initializing Firebase:", error);
+                songList.innerHTML = '<p class="text-red-400">Error connecting to database.</p>';
+            }
+        }
+
+        // --- Load Songs (Real-time) ---
+        function loadSongs() {
+            const songsRef = collection(db, songsCollectionPath);
+            
+            onSnapshot(songsRef, (snapshot) => {
+                loadingSongs.style.display = 'none';
+                
+                if (snapshot.empty) {
+                    songList.innerHTML = '<p class="text-gray-400">No songs added yet. Be the first!</p>';
+                    return;
+                }
+
+                let songs = [];
+                snapshot.forEach(doc => {
+                    songs.push({ id: doc.id, ...doc.data() });
+                });
+
+                songs.sort((a, b) => {
+                    const timeA = a.timestamp ? a.timestamp.toMillis() : 0;
+                    const timeB = b.timestamp ? b.timestamp.toMillis() : 0;
+                    return timeB - timeA;
+                });
+
+                songList.innerHTML = '';
+                songs.forEach(song => {
+                    const songEl = createSongElement(song);
+                    songList.appendChild(songEl);
+                });
+
+            }, (error) => {
+                console.error("Error loading songs:", error);
+                songList.innerHTML = '<p class="text-red-400">Error loading songs.</p>';
+            });
+        }
+
+        // --- Create Song HTML Element ---
+        function createSongElement(song) {
+            const div = document.createElement('div');
+            div.className = 'song-item animate-fade-in';
+            
+            const suggesterText = song.suggester ? 
+                `<span class="text-xs text-gray-400"> (via ${song.suggester})</span>` : 
+                '';
+
+            div.innerHTML = `
+                <div>
+                    <p class="text-lg font-semibold text-white">${song.title}</p>
+                    <p class="text-base text-gray-300">${song.artist}${suggesterText}</p>
+                </div>
+                <button class="btn-delete" data-id="${song.id}">Remove</button>
+            `;
+            return div;
+        }
+
+        // --- Add a New Song ---
+        async function addSong() {
+            const title = songTitleInput.value.trim();
+            const artist = songArtistInput.value.trim();
+            const suggester = suggesterNameInput.value.trim() || 'Anonymous';
+
+            if (title === '' || artist === '') {
+                console.warn("Song title and artist are required.");
+                return;
+            }
+
+            try {
+                const songsRef = collection(db, songsCollectionPath);
+                await addDoc(songsRef, {
+                    title: title,
+                    artist: artist,
+                    suggester: suggester,
+                    addedBy: currentUserId,
+                    timestamp: serverTimestamp() 
+                });
+
+                songTitleInput.value = '';
+                songArtistInput.value = '';
+                
+            } catch (error) {
+                console.error("Error adding song:", error);
+            }
+        }
+
+        // --- Delete a Song ---
+        async function deleteSong(docId) {
+            if (!docId) return;
+
+            try {
+                const docRef = doc(db, songsCollectionPath, docId);
+                await deleteDoc(docRef);
+            } catch (error) {
+                console.error("Error deleting song:", error);
+            }
+        }
+
+        // --- Event Listeners ---
+        addSongBtn.addEventListener('click', addSong);
+
+        songList.addEventListener('click', (e) => {
+            if (e.target.classList.contains('btn-delete')) {
+                const docId = e.target.getAttribute('data-id');
+                deleteSong(docId);
+            }
+        });
+
+        // --- Start the App ---
+        initializeFirebase();
+
+    </script>
+</body>
+</html>
